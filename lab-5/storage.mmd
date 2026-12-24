@@ -1,0 +1,37 @@
+flowchart LR
+    USERS((Users)) --> CDN[CDN]
+    CDN --> STATIC["S3 Standard | Static assets"]
+
+    subgraph APP["CourierHub application tier"]
+        WEB["Web Frontend"]
+        API["API Backend"]
+        W1["Worker A"]
+        W2["Worker B"]
+    end
+
+    WEB --> WEB_DISK["EBS gp3 | OS and application"]
+    API --> API_DISK["EBS gp3 | OS and application"]
+
+    API --> PG["PostgreSQL cluster"]
+    PG --> DB_DISK["EBS io2 | Database volumes"]
+    DB_DISK --> SNAP["Regional EBS snapshots"]
+
+    W1 --> EFS["Regional EFS | Shared directory"]
+    W2 --> EFS
+
+    API --> RECEIPTS["S3 | Receipts and attachments"]
+
+    PG --> BACKUP["S3 Backup bucket | Versioning"]
+    BACKUP -->|30 days| IA["S3 Standard-IA"]
+    IA -->|90 days from creation| GLACIER["Glacier Flexible Retrieval"]
+    GLACIER -->|365 days from creation| ARCHIVE["Glacier Deep Archive"]
+
+    classDef block fill:#e8f2ff,stroke:#3677b8,color:#16324f
+    classDef file fill:#eaf7ed,stroke:#39834a,color:#183d22
+    classDef object fill:#fff3df,stroke:#b87922,color:#56370b
+    classDef service fill:#f2eaff,stroke:#8055aa,color:#38234d
+
+    class WEB_DISK,API_DISK,DB_DISK,SNAP block
+    class EFS file
+    class STATIC,RECEIPTS,BACKUP,IA,GLACIER,ARCHIVE object
+    class WEB,API,W1,W2,PG,CDN service

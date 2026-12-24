@@ -1,0 +1,41 @@
+flowchart LR
+    Internet((Internet)) --> IGW[Internet Gateway]
+
+    subgraph VPC["CourierHub VPC | 10.40.0.0/16"]
+        direction LR
+
+        ALB["Internet-facing ALB | HTTPS 443 | Path routing to Frontend and API | Public mappings in AZ-A, AZ-B, AZ-C"]
+        APP["Application tier | Private app subnets: AZ-A 10.40.11.0/24; AZ-B 10.40.12.0/24; AZ-C 10.40.13.0/24 | Frontend, API and workers in all AZs"]
+        KAFKA["Kafka cluster | Brokers distributed across AZ-A, AZ-B and AZ-C"]
+        NAT["Public subnets and NAT gateways | AZ-A 10.40.1.0/24; AZ-B 10.40.2.0/24; AZ-C 10.40.3.0/24 | Each private subnet uses its local NAT | Default route to IGW"]
+
+        PRIMARY["AZ-A | Data subnet 10.40.21.0/24 | PostgreSQL primary"]
+        STANDBY["AZ-B | Data subnet 10.40.22.0/24 | PostgreSQL standby"]
+        REPLICA["AZ-C | Data subnet 10.40.23.0/24 | PostgreSQL read replica"]
+
+        S3EP["S3 Gateway VPC Endpoint"]
+        FLOW["VPC Flow Logs | all VPC subnets"]
+
+        IGW --> ALB
+        ALB --> APP
+        APP -->|write traffic TCP 5432| PRIMARY
+        APP -->|read traffic TCP 5432| REPLICA
+        APP -->|events TCP 9092| KAFKA
+        APP -.->|outbound internet via per-AZ NAT| NAT
+        PRIMARY -->|streaming replication| STANDBY
+        PRIMARY -->|asynchronous replication| REPLICA
+        PRIMARY -.->|backup traffic| S3EP
+    end
+
+    S3EP --> S3["S3 bucket | backups"]
+    FLOW --> CW["CloudWatch Logs"]
+
+    classDef public fill:#e8f2ff,stroke:#3677b8,color:#16324f
+    classDef private fill:#eaf7ed,stroke:#39834a,color:#183d22
+    classDef data fill:#fff3df,stroke:#b87922,color:#56370b
+    classDef service fill:#f2eaff,stroke:#8055aa,color:#38234d
+
+    class NAT public
+    class APP,KAFKA private
+    class PRIMARY,STANDBY,REPLICA data
+    class IGW,ALB,S3EP,FLOW,S3,CW service

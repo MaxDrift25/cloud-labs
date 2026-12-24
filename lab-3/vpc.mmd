@@ -1,0 +1,61 @@
+flowchart LR
+    USERS((Users)) --> EDGE["DNS + CDN\nStatic cache; API pass-through"]
+    EDGE --> IGW[Internet Gateway]
+
+    subgraph VPC["CourierHub VPC | 10.40.0.0/16"]
+        direction LR
+
+        ALB["Internet-facing ALB\nPublic mappings: AZ-A, AZ-B, AZ-C\nHTTP 80 -> HTTPS 443"]
+
+        TG_API["API Target Group\n/api/*, /orders/*\nHTTP :8000\nHealth check: /health"]
+
+        TG_WEB["Frontend Target Group\nOther paths\nHTTP :8080\nHealth check: /healthz"]
+
+        APP["Private app subnets\nAZ-A 10.40.11.0/24\nAZ-B 10.40.12.0/24\nAZ-C 10.40.13.0/24\nFrontend, API, Workers"]
+
+        KAFKA["Kafka cluster\nBrokers distributed across AZ-A, AZ-B and AZ-C\nTCP 9092"]
+
+        NAT["Public subnets and NAT gateways\nAZ-A 10.40.1.0/24 | NAT-A\nAZ-B 10.40.2.0/24 | NAT-B\nAZ-C 10.40.3.0/24 | NAT-C"]
+
+        PRIMARY["AZ-A | Data 10.40.21.0/24\nPostgreSQL Primary"]
+
+        STANDBY["AZ-B | Data 10.40.22.0/24\nPostgreSQL Standby"]
+
+        REPLICA["AZ-C | Data 10.40.23.0/24\nPostgreSQL Read Replica"]
+
+        S3EP["S3 Gateway VPC Endpoint"]
+        FLOW["VPC Flow Logs\nAll VPC subnets"]
+
+        IGW --> ALB
+
+        ALB -->|API paths| TG_API
+        ALB -->|Other paths| TG_WEB
+
+        TG_API --> APP
+        TG_WEB --> APP
+
+        APP -->|write TCP 5432| PRIMARY
+        APP -->|read TCP 5432| REPLICA
+        APP -->|events TCP 9092| KAFKA
+
+        APP -.->|outbound via local NAT| NAT
+        NAT --> IGW
+
+        PRIMARY -->|streaming replication| STANDBY
+        PRIMARY -->|asynchronous replication| REPLICA
+
+        PRIMARY -.->|backup traffic| S3EP
+    end
+
+    S3EP --> S3["S3 bucket\nReceipts and backups"]
+    FLOW --> CW["CloudWatch Logs"]
+
+    classDef public fill:#e8f2ff,stroke:#3677b8,color:#16324f
+    classDef private fill:#eaf7ed,stroke:#39834a,color:#183d22
+    classDef data fill:#fff3df,stroke:#b87922,color:#56370b
+    classDef service fill:#f2eaff,stroke:#8055aa,color:#38234d
+
+    class NAT public
+    class APP,KAFKA private
+    class PRIMARY,STANDBY,REPLICA data
+    class IGW,ALB,TG_API,TG_WEB,S3EP,FLOW,S3,CW,EDGE service

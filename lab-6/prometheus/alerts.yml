@@ -1,0 +1,24 @@
+groups:
+  - name: courier-postgres
+    rules:
+      - alert: PrimaryDatabaseDown
+        expr: pg_up{job="postgres-primary-exporter"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL primary недоступен"
+      - alert: ReplicationLagHigh
+        expr: db_replication_lag_seconds > 5
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Отставание реплики выше 5 секунд"
+      - alert: DatabaseWriteErrors
+        expr: increase(db_write_errors_total[1m]) > 0
+        for: 0s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Есть ошибки записи в PostgreSQL"

@@ -1,0 +1,27 @@
+groups:
+  - name: courier-api
+    rules:
+      - alert: HighErrorRate
+        expr: sum(rate(http_errors_total[1m])) / clamp_min(sum(rate(http_requests_total[1m])), 0.001) > 0.10
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Доля HTTP 5xx выше 10%"
+          description: "Проверь ошибки API и логи приложения."
+      - alert: HighRequestRate
+        expr: sum(rate(http_requests_total[1m])) > 2
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Высокая интенсивность запросов"
+          description: "Проверь всплеск пользовательской нагрузки."
+      - alert: HighP95Latency
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[1m]))) > 0.8
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 API latency выше 800 мс"
+          description: "Проверь медленные операции и зависимости."

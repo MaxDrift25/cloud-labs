@@ -1,0 +1,24 @@
+groups:
+  - name: courier-kafka
+    rules:
+      - alert: KafkaExporterDown
+        expr: up{job="kafka-exporter"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Kafka exporter недоступен"
+      - alert: ConsumerLagHigh
+        expr: kafka_consumergroup_lag{consumergroup="picker-group"} > 5
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Consumer lag группы picker-group выше 5 сообщений"
+      - alert: ProducerRateHigh
+        expr: sum(rate(kafka_messages_produced_total[1m])) > 1
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Интенсивность создания событий выше 1 сообщения/с"

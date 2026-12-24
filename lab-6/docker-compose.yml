@@ -1,0 +1,107 @@
+services:
+  primary:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: courier
+      PGDATA: /var/lib/postgresql/data/pgdata
+    command: ["postgres", "-c", "wal_level=replica", "-c", "max_wal_senders=10", "-c", "max_replication_slots=10", "-c", "hot_standby=on", "-c", "hba_file=/etc/postgresql/pg_hba.conf"]
+    volumes:
+      - primary-data:/var/lib/postgresql/data
+      - ./postgres/primary/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./postgres/primary/init/01-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d courier"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  standby:
+    image: postgres:16
+    user: postgres
+    environment:
+      PGDATA: /var/lib/postgresql/data/pgdata
+    entrypoint: ["/bin/bash", "/usr/local/bin/standby-entrypoint.sh"]
+    volumes:
+      - standby-data:/var/lib/postgresql/data
+      - ./postgres/standby-entrypoint.sh:/usr/local/bin/standby-entrypoint.sh:ro
+      - ./postgres/primary/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    depends_on:
+      primary:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d courier"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  app:
+    build: ./app
+    ports:
+      - "5001:8000"
+    environment:
+      DB_NAME: courier
+      DB_USER: courier_app
+      DB_PASSWORD: courier_password
+      WRITE_DB_HOST: ${WRITE_DB_HOST:-primary}
+      READ_DB_HOST: ${READ_DB_HOST:-standby}
+    depends_on:
+      primary:
+        condition: service_healthy
+      standby:
+        condition: service_healthy
+
+  postgres-exporter-primary:
+    image: prometheuscommunity/postgres-exporter:v0.17.1
+    environment:
+      DATA_SOURCE_URI: primary:5432/courier?sslmode=disable
+      DATA_SOURCE_USER: postgres
+      DATA_SOURCE_PASS: postgres
+    depends_on:
+      primary:
+        condition: service_healthy
+
+  postgres-exporter-standby:
+    image: prometheuscommunity/postgres-exporter:v0.17.1
+    environment:
+      DATA_SOURCE_URI: standby:5432/courier?sslmode=disable
+      DATA_SOURCE_USER: postgres
+      DATA_SOURCE_PASS: postgres
+    depends_on:
+      standby:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus"]
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.0
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+
+  alert-receiver:
+    build: ../lab-2/receiver
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+
+volumes:
+  primary-data:
+  standby-data:
